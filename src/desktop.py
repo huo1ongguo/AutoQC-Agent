@@ -12,7 +12,9 @@ from presentation import describe
 from resume import Control,pending
 from runner import locate_dataset,templates,ROOT,OUT,datasets,execute,new_id,read
 
-class Desktop:
+from cases_ui import CaseActions
+
+class Desktop(CaseActions):
     def __init__(self,win):
         self.win=win
         win.title("AutoQC  |  多模态数据质检")
@@ -30,6 +32,8 @@ class Desktop:
         style.configure("Horizontal.TProgressbar",background="#098677",troughcolor="#dde8eb")
         self.active=None
         self.closing=False
+        self.generating=False
+        self.generation=queue.Queue()
         self.report=None
         self.path=None
         self.messages=queue.Queue()
@@ -49,6 +53,8 @@ class Desktop:
         self.dataset.bind("<<ComboboxSelected>>",self.choose)
         self.folder_button=ttk.Button(panel,text="选择文件夹…",command=self.pick_folder)
         self.folder_button.pack(side="left")
+        self.generate_button=ttk.Button(panel,text="生成异常样例…",command=self.create_cases)
+        self.generate_button.pack(side="left",padx=5)
         self.source_path=tk.StringVar()
         self.source_line=ttk.Entry(win,textvariable=self.source_path,state="readonly")
         self.start_button=tk.Button(panel,text="启动质检",bg="#06796f",fg="white",relief="flat",
@@ -72,7 +78,7 @@ class Desktop:
         self.source_line.pack(fill="x",padx=16,before=nav)
         self.dataset.set("qc" if "qc" in self.data else next(iter(self.data),""))
         self.choose()
-        self.status=tk.StringVar(value="点击“选择文件夹…”载入数据，勾选样本后启动质检。")
+        self.status=tk.StringVar(value="选择题包后，点击“启动质检”检查原件，或点击“生成异常样例…”创建并验证副本。")
         tk.Label(win,textvariable=self.status,anchor="w",bg="#eef3f6",fg="#284c61").pack(fill="x",padx=18,pady=5)
         progress=tk.Frame(win,bg="#eef3f6")
         progress.pack(fill="x",padx=16)
@@ -85,7 +91,7 @@ class Desktop:
         line=tk.Frame(win,bg="#eef3f6")
         line.pack(fill="x",padx=16,pady=9)
         tk.Label(line,text="历史报告",bg="#eef3f6").pack(side="left")
-        self.history=ttk.Combobox(line,width=28,state="readonly")
+        self.history=ttk.Combobox(line,width=21,state="readonly")
         self.history.pack(side="left",padx=6)
         self.history.bind("<<ComboboxSelected>>",lambda e:self.load(self.paths[self.history.current()]))
         self.only=tk.BooleanVar(value=False)
@@ -113,6 +119,7 @@ class Desktop:
         self.log_button.pack(side="right")
         self.raw=""
         self.expanded=False
+        self.cases_button=ttk.Button(summary_line,text="打开样例目录",command=self.open_cases)
         self.summary=tk.StringVar()
         tk.Label(summary_line,textvariable=self.summary,bg="#eef3f6",fg="#1b4356",anchor="w").pack(fill="x",padx=18)
         grid=tk.Frame(win)
@@ -277,7 +284,8 @@ class Desktop:
             self.control.proceed()
             self.pause_button.config(state="disabled",text="核对中…")
 
-    def launch(self,job,name,selection,source,resuming=False):
+    def launch(self,job,name,selection,source,resuming=False,expected=None):
+        self.generate_button.config(state="disabled")
         self.active=job
         self.control=Control()
         self.start_button.config(state="disabled")
@@ -287,13 +295,15 @@ class Desktop:
         self.bar["value"]=0
         def worker():
             try:
-                execute(name,selection,job,source=source,control=self.control,resuming=resuming)
+                execute(name,selection,job,source=source,control=self.control,resuming=resuming,expected=expected)
                 self.messages.put((job,None))
             except Exception as e:
                 self.messages.put((job,str(e)))
         threading.Thread(target=worker,daemon=True).start()
 
     def poll(self):
+        if self.generating:
+            self.poll_generation()
         if self.active:
             try:
                 task=read(OUT/self.active/"task.json")
@@ -320,12 +330,15 @@ class Desktop:
                 self.pause_button.config(text="暂停",state="disabled")
                 self.update_pending()
                 self.start_button.config(state="normal")
+                self.generate_button.config(state="normal")
                 if error:
                     self.status.set("运行中断 · "+error)
                 else:
                     self.refresh(job)
                     self.bar["value"]=100
                     self.status.set(f"质检完成 {self.report['completed']}/{self.report['total']} 步（跳过 {self.report.get('skipped',0)}）   ·   {self.report['dataset']}   ·   {self.report['elapsed']} 秒   ·   点击下方记录查看文件、依据和建议")
+                if not error and self.case_summary:
+                    self.status.set(self.case_summary+" · 点击“打开样例目录”查看副本，“打开报告目录”查看 validation.json。")
             except queue.Empty:
                 pass
         self.win.after(180,self.poll)
@@ -353,6 +366,7 @@ class Desktop:
         self.sample["values"]=["ALL"]+[s["sample"] for s in self.report["results"][1:]]
         self.sample.current(0)
         self.path=path.parent
+        self.case_results()
         source_file=self.path/"local_source.json"
         self.report_source=read(source_file) if source_file.is_file() else None
         self.render()
@@ -440,6 +454,9 @@ class Desktop:
         (dest/"report.json").write_text(json.dumps(self.report,ensure_ascii=False,indent=2),encoding="utf8")
         for name in ("agent.jsonl","task.json"):
             shutil.copy2(self.path/name,dest/name)
+        for name in ("validation.json","normal_controls.json"):
+            if (self.path/name).is_file():
+                shutil.copy2(self.path/name,dest/name)
         return dest
 
     def export(self):
@@ -458,6 +475,9 @@ class Desktop:
             os.startfile(self.path)
 
     def close(self):
+        if self.generating:
+            messagebox.showinfo("正在生成","请等待样例生成完成，再暂停验证或关闭窗口。")
+            return
         if not self.active:
             self.win.destroy()
             return
@@ -490,6 +510,26 @@ def smoke(ui):
         filedialog.askdirectory=lambda **kwargs:path
         ui.folder_button.invoke()
         assert ui.dataset.get() in ui.locations and len(ui.names)==6
+    if "--generate-test" in sys.argv:
+        messagebox.askokcancel=lambda *a,**k: True
+        ui.generate_button.invoke()
+        assert ui.generating
+        def check_generated():
+            if ui.generating or ui.active:
+                ui.win.after(250,check_generated)
+                return
+            try:
+                assert ui.case_summary.endswith("9/9 组"),ui.status.get()
+                assert ui.report["dataset"]==ui.dataset.get()
+                assert len(ui.items)>0 and len(ui.names)==9
+                dest=ui.export_to(ROOT)
+                assert len(read(dest/"validation.json"))==9
+                assert len(read(dest/"normal_controls.json")["controls"])==3
+                (ROOT/"generation-test.txt").write_text(ui.report["dataset"]+" "+ui.case_summary,encoding="utf8")
+            finally:
+                ui.win.destroy()
+        ui.win.after(250,check_generated)
+        return
     if "--restart-test" in sys.argv:
         ui.resume_button.invoke()
         dialog=next(w for w in ui.win.winfo_children() if isinstance(w,tk.Toplevel))

@@ -68,7 +68,21 @@ def save(path,obj):
 STAGES=("契约","帧表","ffprobe","ffmpeg","帧时间","画面质量","传感器","跨模态覆盖")
 LABELS={"ffprobe":"视频探测","ffmpeg":"视频解码"}
 
-def execute(dataset,selection,job,output=OUT,source=None,control=None,resuming=False):
+def validate_cases(path,report,expected):
+    results=[]
+    controls=[]
+    for s in report["results"][1:]:
+        name=s["sample"]
+        codes=expected[name]
+        actual=sorted({x["code"] for x in s["checks"] if x["status"]!="PASS"})
+        passed=set(codes)<=set(actual) if codes else not actual and s["status"]=="PASS"
+        results.append(dict(case=name,expected=codes,observed=actual,passed=passed))
+        if not codes:
+            controls.append(dict(case=name,expected="PASS",actual=s["status"],alerts=actual))
+    save(path/"validation.json",results)
+    save(path/"normal_controls.json",dict(report_id=report["id"],controls=controls))
+
+def execute(dataset,selection,job,output=OUT,source=None,control=None,resuming=False,expected=None):
     path=safe(output,job)
     if not resuming:
         path.mkdir(parents=True)
@@ -81,6 +95,8 @@ def execute(dataset,selection,job,output=OUT,source=None,control=None,resuming=F
             source=read(path/"local_source.json") if (path/"local_source.json").exists() else None
         elif source:
             save(path/"local_source.json",dict(root=str(source["root"]),layout=source["layout"]))
+        if not resuming and expected is not None:
+            save(path/"expected.json",expected)
         return _run(path,dataset,selection,job,source,control or Control(),resuming)
 
 def _run(path,dataset,selection,job,source,control,resuming):
@@ -208,6 +224,8 @@ def _run(path,dataset,selection,job,source,control,resuming):
         state.update(status=worst(results))
         report=dict(state,state="done",step="检查完成",completed=state["total"],results=results)
         describe(report)
+        if (path/"expected.json").is_file():
+            validate_cases(path,report,read(path/"expected.json"))
         save(path/"report.json",report)
         (path/"report.html").write_text(templates.get_template("report.html").render(r=report),encoding="utf8")
         state.update(state="done",step="检查完成",completed=state["total"])

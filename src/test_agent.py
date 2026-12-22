@@ -17,6 +17,25 @@ class Tests(unittest.TestCase):
         self.root=ROOT/"assets"/"qc"
         self.agent=Agent(self.root,None,lambda *a,**kw:None)
 
+    def test_generation_requires_selected_pair(self):
+        from generate import inputs
+        with tempfile.TemporaryDirectory(dir=OUT.parent) as tmp:
+            with self.assertRaisesRegex(ValueError,"clip_01"):
+                inputs(tmp)
+            self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_expected_rules(self):
+        from runner import validate_cases
+        with tempfile.TemporaryDirectory(dir=OUT.parent) as tmp:
+            path=Path(tmp)
+            report=dict(id="unit",results=[{},dict(sample="baseline",status="PASS",checks=[]),
+                dict(sample="fault",status="WARN",checks=[dict(code="rate",status="WARN")])])
+            validate_cases(path,report,{"baseline":[],"fault":["rate"]})
+            self.assertTrue(all(row["passed"] for row in read(path/"validation.json")))
+            self.assertEqual(len(read(path/"normal_controls.json")["controls"]),1)
+            validate_cases(path,report,{"baseline":[],"fault":["duplicate"]})
+            self.assertFalse(read(path/"validation.json")[1]["passed"])
+
     def test_empty_catalog(self):
         with tempfile.TemporaryDirectory(dir=OUT.parent) as tmp:
             with patch("runner.ROOT",Path(tmp)):

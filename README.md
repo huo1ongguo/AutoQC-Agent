@@ -17,6 +17,12 @@ python -B src/desktop.py
 
 在桌面窗口点击“选择文件夹…”，选择有权使用的数据集，勾选样本后点击“启动质检”。没有数据时也可以启动程序。仓库不包含原始样本、衍生副本、执行日志、预置报告或第三方可执行文件。
 
+## 生成异常样例
+
+选择外部题包根目录，点击 **生成异常样例…** 并确认。程序自动创建 6 组异常及 3 组正常对照，启动验证并显示命中情况。“启动质检”仅检查已有数据。生成实验使用配套题包的 clip_01 和 clip_04，支持命令行指定题包路径。
+
+[阅读完整操作指南、九组用例与结果说明](异常样例生成指南.md)
+
 ## 输入约定
 
 程序支持以下结构的数据集、episodes 目录或独立样本目录。文件名和时钟映射由各段的 data_contract.json 指定。
@@ -65,7 +71,7 @@ dataset/
 python -B src/test_agent.py -v
 ~~~
 
-不依赖题包的测试可以直接运行。依赖本地题包或历史报告的测试在缺少对应输入时跳过。获授权的用户可将配套数据放在 assets/qc，完成一次六段检查后运行完整测试。执行 python -B src/generate.py 会在 assets 下另建验证副本，结果写入 outputs/verification。原始数据保持只读。
+不依赖题包的测试可以直接运行。依赖本地题包或历史报告的测试在缺少对应输入时跳过。获授权的用户可将配套数据放在 assets/qc，完成一次六段检查后运行完整测试。执行 python -B src/generate.py --source "D:\Data\qc" 会在 assets 下另建验证副本，结果写入 outputs/verification。原始数据保持只读。
 
 按需构建 Windows 桌面程序可安装 PyInstaller 6.2.0 并运行 src/build.ps1。构建脚本从 PATH 复制 FFmpeg 和 FFprobe，建议使用静态版本。构建结果位于 work/dist/AutoQC。重新分发时请核对第三方组件的许可和来源。
 
