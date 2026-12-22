@@ -1,0 +1,16 @@
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#183048;font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header>div{max-width:1180px;padding:0 4%;margin:auto}header{background:#102841;color:white;padding:18px 0}
+header b{letter-spacing:2px}header span{color:#8bdcca;margin-right:16px}
+h1{font-size:27px;margin:28px 0 2px}h2{font-size:17px;margin:0 0 14px}small,p{color:#577084}p{margin:4px 0 18px}
+section,details{background:white;border:1px solid #dae4e9;border-radius:12px;padding:20px;margin:16px 0}
+.flex,summary{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.grow{flex:1}summary{cursor:pointer}
+button,select,a,label{display:inline-block;border-radius:7px;background:white;border:1px solid #d7e1e7;padding:8px 14px;color:#174a60;text-decoration:none;cursor:pointer;font:inherit}
+button{background:#006e65;color:white;border:none;font-weight:600}button:disabled{opacity:.5}a:hover,label:has(:checked){background:#e5f6f2;border-color:#51af9e}
+input,progress{accent-color:#00796d}progress{width:100%}label{margin:3px}code{font-size:12px;color:#546b80;overflow-wrap:anywhere}
+i{font:700 12px/1.6 monospace;border-radius:5px;padding:3px 8px}.PASS{background:#def5ec;color:#07604e}.FAIL{background:#ffe6e4;color:#ad2b26}.WARN{background:#fff1cc;color:#90540b}.UNKNOWN{background:#e7eaf6;color:#484c86}
+.row{display:grid;grid-template-columns:14% 20% 23% 20% 1fr;gap:12px;border-top:1px solid #e3e9ed;padding:14px 0;overflow-wrap:anywhere}
+summary:after{content:'展开 ▾';color:#587988;font-size:12px}details[open]>summary:after{content:'收起 ▴'}summary{margin-bottom:6px}
+@media(max-width:720px){.row{grid-template-columns:1fr 1fr}section,details{padding:12px}}
+@media print{details{break-inside:auto}.row{break-inside:avoid}button{display:none}}
+</style>

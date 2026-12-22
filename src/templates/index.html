@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多模态数据质检</title>{% include 'style.html' %}
+<header><div><span>◈ &nbsp; QC</span><b>多模态数据质检</b>　 /　任务中心</div></header>
+<main><h1>新建质检任务</h1><p>按各段契约检查文件、视频、时间和传感器。原始数据只读。</p>
+<section><div class="flex"><b>数据集</b><select id="dataset">{% for d in datasets %}<option {{'selected' if d=='qc' else ''}}>{{d}}</option>{% endfor %}</select>
+<small class="grow" id="path"></small><button id="toggle">全选 / 清空</button></div>
+<div id="samples" style="margin:18px 0"></div><div class="flex"><button id="start">启动质检 →</button><span id="hint"></span></div></section>
+<h2>执行进度与历史报告</h2><div id="historyList"></div></main>
+<script>
+const data={{datasets|tojson}}, el=id=>document.getElementById(id)
+const selected=()=>[...document.querySelectorAll('input:checked')].map(i=>i.value)
+function show(){
+ const name=el('dataset').value
+ el('path').textContent='assets / '+name+' / episodes'
+ el('samples').replaceChildren()
+ for(const s of data[name]){
+  const l=document.createElement('label'),i=document.createElement('input')
+  i.type='checkbox';i.checked=true;i.value=s;l.append(i,' '+s);el('samples').append(l)
+ }
+}
+el('dataset').onchange=show
+el('toggle').onclick=()=>{const all=selected().length===data[el('dataset').value].length;document.querySelectorAll('input').forEach(i=>i.checked=!all)}
+el('start').onclick=async()=>{
+ if(!selected().length){el('hint').textContent='请至少选择一段';return}
+ el('start').disabled=true
+ try{
+ const res=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json','X-QC':'1'},body:JSON.stringify({dataset:el('dataset').value,selection:selected()})})
+ el('hint').textContent=res.ok?'任务已提交':await res.text()
+ await refresh()
+ }catch{el('hint').textContent='请检查本地服务'}
+}
+let last=''
+async function refresh(){
+ const res=await fetch('/jobs',{cache:'no-store'}),jobs=await res.json()
+ el('start').disabled=jobs.some(j=>j.state==='running')
+ if(JSON.stringify(jobs)===last)return
+ last=JSON.stringify(jobs)
+ el('historyList').textContent=jobs.length?'':'暂无任务'
+ for(const j of jobs){
+ const box=document.createElement('section'),h=document.createElement('b'),p=document.createElement('p')
+ h.textContent=j.dataset+'　·　'+j.started+'　'+(j.status||j.state)
+ p.textContent=j.selected.join(' / ')+'　·　'+j.elapsed+' s　·　'+j.step
+ box.append(h,p)
+ if(j.state==='running'){const bar=document.createElement('progress');bar.max=j.total;bar.value=j.completed;box.append(bar,'已完成 '+j.completed+'/'+j.total+' 步（含清单）')}
+ if(j.state==='done'){
+ for(const [title,file] of Object.entries({'浏览证据 ↗':'report.html','导出 HTML':'report.html?save','导出 JSON':'report.json','执行记录':'agent.jsonl'})){
+ const a=document.createElement('a');a.href='/runs/'+j.id+'/'+file;a.textContent=title;a.style.margin='3px';if(title.startsWith('浏览'))a.target='_blank';box.append(a)
+ }}
+ el('historyList').append(box)
+ }
+}
+show();refresh();setInterval(refresh,1200)
+</script></html>

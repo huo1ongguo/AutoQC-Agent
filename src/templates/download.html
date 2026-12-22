@@ -1,0 +1,128 @@
+<script>
+/* Draw paginated evidence locally. Embed each JPEG as one A4 PDF page. */
+function buildPDF(images) {
+  const parts=[], offsets=[0], enc=new TextEncoder()
+  let length=0
+  function write(data) {
+    const chunk=typeof data==='string'?enc.encode(data):data
+    parts.push(chunk); length+=chunk.length
+  }
+  function object(n,body) {
+    offsets[n]=length
+    write(n+" 0 obj\n"+body+"\nendobj\n")
+  }
+  write("%PDF-1.4\n%âãÏÓ\n")
+  object(1,"<< /Type /Catalog /Pages 2 0 R >>")
+  object(2,"<< /Type /Pages /Count "+images.length+" /Kids ["+images.map((_,i)=>(3+i*3)+" 0 R").join(" ")+"] >>")
+  images.forEach((jpg,i)=>{
+    const n=3+i*3, cmd="q 595 0 0 842 0 0 cm /Img Do Q\n"
+    object(n,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Img "+(n+2)+" 0 R >> >> /Contents "+(n+1)+" 0 R >>")
+    object(n+1,"<< /Length "+cmd.length+" >>\nstream\n"+cmd+"endstream")
+    offsets[n+2]=length
+    write((n+2)+" 0 obj\n<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+jpg.length+" >>\nstream\n")
+    write(jpg);write("\nendstream\nendobj\n")
+  })
+  const xref=length
+  write("xref\n0 "+offsets.length+"\n0000000000 65535 f \n")
+  for(const n of offsets.slice(1)) write(String(n).padStart(10,"0")+" 00000 n \n")
+  write("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n")
+  return new Blob(parts,{type:"application/pdf"})
+}
+async function reportPDF(){
+  const btn=document.getElementById("pdf")
+  btn.disabled=true;btn.textContent="正在生成…"
+  try{
+    const canvas=document.createElement("canvas"), pages=[]
+    canvas.width=1240;canvas.height=1754
+    const ctx=canvas.getContext("2d"), navy="#132e47", gray="#516878"
+    const colors={PASS:"#086b58",WARN:"#995b05",FAIL:"#b12c26",UNKNOWN:"#564d84"}
+    let y=0
+    function label(str,x,top,size=23,color=navy,bold=false,width=1100){
+      ctx.fillStyle=color
+      ctx.font=(bold?"bold ":"")+size+'px "Microsoft YaHei", "PingFang SC", sans-serif'
+      ctx.fillText(str,x,top,width)
+    }
+    function rect(x,top,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,top,w,h)}
+    function page(){
+      rect(0,0,1240,1754,"white")
+      rect(0,0,1240,108,navy)
+      label("AutoQC   /   多模态数据质检",65,69,34,"white",true)
+      label(document.querySelector("h1").textContent.trim(),610,67,27,"#91e5d6",true,555)
+      label(document.querySelector("main>p").textContent.trim(),65,153,22,gray)
+      rect(65,1660,1110,2,"#cddae3")
+      label("时间单位为秒    ·    逐项记录与原始日志请查阅 HTML 或 JSON 报告",65,1703,20,gray)
+      label("第 "+(pages.length+1)+" 页",1040,1703,21,gray)
+      y=186
+    }
+    async function finish(){
+      const jpg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.94))
+      pages.push(new Uint8Array(await jpg.arrayBuffer()))
+    }
+    function wrap(text,width){
+      const lines=[]
+      ctx.font='22px "Microsoft YaHei", "PingFang SC", sans-serif'
+      let line="",used=0
+      for(const ch of text.replace(/\s+/g," ").trim()){
+        const w=ctx.measureText(ch).width
+        if(used+w>width){lines.push(line);line="";used=0}
+        line+=ch;used+=w
+      }
+      lines.push(line)
+      return lines
+    }
+    page()
+    for(const [i,badge] of [...document.querySelectorAll("main>.flex>i")].entries()){
+      label(badge.textContent,75+i*275,y+28,25,colors[badge.className],true)
+    }
+    y+=60
+    for(const group of document.querySelectorAll("main>details")){
+      const title=group.querySelector("summary b").textContent, status=group.querySelector("summary i").textContent
+      function heading(continued=false){
+        rect(65,y,1110,54,"#eaf2f5")
+        label(title+(continued?"  ·  续":""),84,y+36,26,navy,true,850)
+        label(status,1000,y+36,23,colors[status],true)
+        y+=60
+      }
+      if(y>1380){await finish();page()}
+      heading()
+      for(const row of group.querySelectorAll(".row")){
+        const [meta,loc,obs,rule,action]=row.children
+        const result=meta.querySelector("i").textContent
+        const code=meta.querySelector("code").textContent
+        const name=meta.querySelector("b").textContent
+        const info=[loc.firstChild.textContent+"   ·   "+loc.querySelector("small").textContent]
+        for(const el of [obs,rule,action]){
+          const copy=el.cloneNode(true)
+          copy.querySelectorAll("details").forEach(x=>x.remove())
+          const key=copy.querySelector("small")
+          const prefix=key.textContent
+          key.remove()
+          info.push(prefix+"    "+copy.textContent)
+        }
+        const lines=info.flatMap((str,i)=>wrap(str,810).map(t=>[t,i]))
+        if(y+Math.min(230,lines.length*31+33)>1640){await finish();page();heading(true)}
+        function tag(){
+          label(result,82,y+30,21,colors[result],true)
+          label(name,82,y+63,22,navy,true,247)
+          label(code,82,y+94,19,gray,false,247)
+        }
+        tag()
+        for(const [str,i] of lines){
+          if(y+36>1640){await finish();page();heading(true);tag()}
+          label(str,350,y+29,22,i===1?navy:gray,false,810)
+          y+=31
+        }
+        y+=13;rect(65,y,1110,1,"#dce5ec");y+=9
+      }
+      y+=16
+    }
+    await finish()
+    const link=document.createElement("a"),url=URL.createObjectURL(buildPDF(pages))
+    link.href=url;link.download="AutoQC-"+{{ r.id|tojson }}+".pdf"
+    document.body.appendChild(link);link.click();link.remove()
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  }catch(error){
+    console.error(error);alert("PDF 生成失败，请尝试使用 Edge 或 Chrome 打开报告，或选择打印。")
+  }finally{btn.disabled=false;btn.textContent="下载 PDF"}
+}
+</script>

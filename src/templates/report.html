@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>质检报告 · {{r.id}}</title>{% include 'style.html' %}
+<header><div><span>◈ &nbsp; QC</span><b>多模态数据质检</b>　 /　执行报告</div></header>
+<main><h1>{{r.dataset}} · 质检报告 <i class="{{r.status}}">{{r.status}}</i></h1>
+<p>{{r.started}}　 ·　 {{r.elapsed}} 秒　 ·　 {{r.id}}</p>
+<div class="flex">{% for status in ['PASS','WARN','FAIL','UNKNOWN'] %}<i class="{{status}}">{{status}}　{{r.results[1:]|selectattr("status","eq",status)|list|length}} 段</i>{% endfor %}
+<div class="grow"></div><button id="pdf" onclick="reportPDF()">下载 PDF</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">打印全部 / PDF</button></div>
+<p>时间单位为秒，零点为各段视频起点。文件级问题无精确时间时显示「全文件」。解码失败区间表示受影响的预期窗口。点击段名查看证据。</p>
+{% for s in r.results %}
+<details {{'open' if s.status!='PASS' else ''}}><summary><i class="{{s.status}}">{{s.status}}</i><b>{{s.sample}}</b>
+<span class="grow">{{s.checks|rejectattr('status','eq','PASS')|list|length}} 条需关注</span></summary>
+{% for group in [s.checks|rejectattr('status','eq','PASS')|list,s.checks|selectattr('status','eq','PASS')|list] %}
+{% if loop.last and group %}<details><summary>通过项 · {{group|length}}</summary>{% endif %}
+{% for x in group %}<div class="row"><div><i class="{{x.status}}">{{x.status}}</i><br>{{x.category}}<br><b>{{x.rule_name}}</b><br><code>{{x.code}}</code></div>
+<div>{{x.file}}<br><small>{% if x.interval %}{{'%.5f–%.5f s'|format(*x.interval)}}{% else %}全文件{% endif %}</small></div>
+<div><small>观测值</small><br>{{x.observed}}{% if x.raw_log %}<details><summary>原始日志 {{x.source_tool|default('')}}</summary><pre style="white-space:pre-wrap;word-break:break-all;max-height:280px;overflow:auto">{{x.raw_log}}</pre></details>{% endif %}{% if x.hits %}<details><summary>逐项记录</summary>{% for hit in x.hits %}<code>{{hit}}</code><br>{% endfor %}</details>{% endif %}</div>
+<div><small>判断依据</small><br>{{x.rule}}</div><div><small>建议动作</small><br>{{x.action}}</div></div>{% endfor %}
+{% if loop.last and group %}</details>{% endif %}{% endfor %}</details>{% endfor %}</main>{% include 'download.html' %}</html>

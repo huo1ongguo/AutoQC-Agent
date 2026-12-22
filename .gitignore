@@ -1,0 +1,33 @@
+# Local data and artifacts
+assets/
+outputs/
+tools/
+work/
+dist/
+build/
+*.mp4
+*.jsonl
+*.csv
+*.json
+*.sha256
+*.log
+*.zip
+*.exe
+*.dll
+*.pdf
+
+# Credentials and local environments
+.env*
+*.pem
+*.key
+*.pfx
+*.p12
+*.token
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
